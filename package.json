@@ -10,6 +10,13 @@
     "email": "bryan.ingle@barchart.com",
     "url": "https://www.barchart.com"
   },
+  "contributors": [
+    {
+      "name": "Luka Sotra",
+      "email": "luka.sotra@barchart.com",
+      "url": "https://www.barchart.com"
+    }
+  ],
   "private": true,
   "engines": {
     "node": ">=24.0.0"
