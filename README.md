@@ -5,6 +5,10 @@
 
 _Public_ packages for the Barchart Entitlements Service — a service for authorizing, tracking, and reporting user actions.
 
+### Development
+
+Use Node.js 24 or later. Run `yarn install --frozen-lockfile`, then `yarn lint` and `yarn test`.
+
 ### Packages
 
 * [packages/sdk-js](./packages/sdk-js) - A JavaScript SDK to simplify interactions with the Barchart Entitlements Service.
