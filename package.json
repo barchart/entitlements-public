@@ -1,6 +1,7 @@
 {
   "name": "@barchart/entitlements-public",
   "description": "Public packages for the Barchart Entitlements Service",
+  "type": "module",
   "workspaces": [
     "packages/*"
   ],
@@ -10,6 +11,9 @@
     "url": "https://www.barchart.com"
   },
   "private": true,
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "clean": "lerna clean --yes && rm -rf node_modules",
     "lint": "lerna run lint --stream",
@@ -18,7 +22,7 @@
     "release": "lerna version -m 'Release. Bump version number %v' --tag-version-prefix='' --force-publish --no-granular-pathspec"
   },
   "devDependencies": {
-    "jshint": "^2.12.0",
-    "lerna": "^10.1.2"
+    "eslint": "^10.17.0",
+    "lerna": "^10.1.3"
   }
 }

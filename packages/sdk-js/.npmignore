@@ -6,8 +6,8 @@ npm-debug.log
 .releases
 examples
 test
+tools
 
 .gitignore
-.jshintrc
 gulpfile.js
 buildspec.yml
