@@ -1,11 +1,9 @@
-const process = require('process');
+import process from 'node:process';
 
-const EntitlementsGateway = require('../../lib/gateway/EntitlementsGateway'),
-	EntitlementsJwtProvider = require('../../lib/security/JwtProvider');
+import EntitlementsGateway from '../../lib/gateway/EntitlementsGateway.js';
+import EntitlementsJwtProvider from '../../lib/security/JwtProvider.js';
 
-const startup = (() => {
-	'use strict';
-
+(async () => {
 	let entitlementsJwtProvider = null;
 	let entitlementsGateway = null;
 
@@ -48,22 +46,19 @@ const startup = (() => {
 		console.log(JSON.stringify(response, null, 2));
 	};
 
-	return EntitlementsGateway.forDevelopment(entitlementsJwtProvider = EntitlementsJwtProvider.forDevelopment(user, context, permissions), authorizationObserver)
-		.then((gateway) => {
-			entitlementsGateway = gateway;
+	entitlementsJwtProvider = EntitlementsJwtProvider.forDevelopment(user, context, permissions);
+	entitlementsGateway = await EntitlementsGateway.forDevelopment(entitlementsJwtProvider, authorizationObserver);
 
-			const operation = 'watchlist.exports.csv';
-			const data = null;
+	const operation = 'watchlist.exports.csv';
+	const data = null;
 
-			console.log(`Example: Requesting authorization for operation [ ${operation} ]`);
+	console.log(`Example: Requesting authorization for operation [ ${operation} ]`);
 
-			return entitlementsGateway.authorize(operation, data)
-				.then((authorized) => {
-					if (authorized) {
-						console.log(`Example: Authorization granted for operation [ ${operation} ]`);
-					} else {
-						console.log(`Example: Authorization denied for operation [ ${operation} ]`);
-					}
-				});
-		});
+	const authorized = await entitlementsGateway.authorize(operation, data);
+
+	if (authorized) {
+		console.log(`Example: Authorization granted for operation [ ${operation} ]`);
+	} else {
+		console.log(`Example: Authorization denied for operation [ ${operation} ]`);
+	}
 })();
