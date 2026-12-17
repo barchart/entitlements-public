@@ -8,7 +8,7 @@ This **JavaScript SDK** connects your application to the Barchart Entitlement Se
 
 #### Authentication
 
-Authentication is handled with [JWT](https://en.wikipedia.org/wiki/JSON_Web_Token). Construct a [```JwtProvider```](packages/sdk-js/lib/security/JwtProvider) instance which generates tokens for the current user.
+Authentication is handled with [JWT](https://en.wikipedia.org/wiki/JSON_Web_Token). Construct a [`JwtProvider`](./lib/security/JwtProvider.js) instance which generates tokens for the current user.
 
 #### Extensions
 
@@ -23,16 +23,22 @@ const myAuthorizationObserver = (request, response) => {
 
 #### Setup
 
-Build an instance of the ```EntitlementsGateway``` as follows:
+```js
+import { EntitlementsGateway, JwtProvider } from '@barchart/entitlements-client-js';
+```
+
+Or import the classes from their subpaths:
 
 ```js
-let myJwtProvider = JwtProvider.forDevelopment('00000000', 'BARCHART');
-let myEntitlementsGateway;
+import EntitlementsGateway from '@barchart/entitlements-client-js/gateway/EntitlementsGateway.js';
+import JwtProvider from '@barchart/entitlements-client-js/security/JwtProvider.js';
+```
 
-EntitlementsGateway.forDevelopment(myJwtProvider, myAuthorizationObserver)
-	.then((gateway) => {
-		myEntitlementsGateway = gateway;
-	});
+Build an instance of the ```EntitlementsGateway``` from an async function.
+
+```js
+const myJwtProvider = JwtProvider.forDevelopment('00000000', 'BARCHART');
+const myEntitlementsGateway = await EntitlementsGateway.forDevelopment(myJwtProvider, myAuthorizationObserver);
 ```
 
 #### Authorization
@@ -40,12 +46,11 @@ EntitlementsGateway.forDevelopment(myJwtProvider, myAuthorizationObserver)
 Each time a restricted operation is attempted, invoke the ```EntitlementsGateway.authorize``` function. This will asynchronously return a ```Boolean``` value, indicating if the referenced operation should be permitted.
 
 ```js
-myEntitlementsGateway.authorize('some.operation')
-	.then((authorized) => {
-		if (authorized) {
-			doSomeOperation();
-		}
-	});
+const authorized = await myEntitlementsGateway.authorize('some.operation');
+
+if (authorized) {
+	doSomeOperation();
+}
 ```
 
 ### Examples
