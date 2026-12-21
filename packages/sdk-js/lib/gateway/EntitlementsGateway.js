@@ -34,23 +34,39 @@ const REFRESH_INTERVAL_MILLISECONDS = 10 * 60 * 1000;
  * @extends {Disposable}
  */
 export default class EntitlementsGateway extends Disposable {
+	#environment;
+
+	#jwtProvider;
+	#authorizationObserver;
+
+	#started;
+	#startPromise;
+
+	#authorizerCachePromise;
+	#authorizerCacheTimestamp;
+
+	#userReadEndpoint;
+	#authorizeEndpoint;
+	#operationsReadEndpoint;
+	#metadataReadEndpoint;
+
 	constructor(protocol, host, port, environment) {
 		super();
 
-		this._environment = environment;
+		this.#environment = environment;
 
-		this._jwtProvider = null;
-		this._authorizationObserver = null;
+		this.#jwtProvider = null;
+		this.#authorizationObserver = null;
 
-		this._started = false;
-		this._startPromise = null;
+		this.#started = false;
+		this.#startPromise = null;
 
-		this._authorizerCachePromise = null;
-		this._authorizerCacheTimestamp = null;
+		this.#authorizerCachePromise = null;
+		this.#authorizerCacheTimestamp = null;
 
 		const requestInterceptor = RequestInterceptor.fromDelegate(async (options, endpoint) => {
 			try {
-				const token = await this._jwtProvider.getToken();
+				const token = await this.#jwtProvider.getToken();
 
 				options.headers = options.headers || {};
 				options.headers.Authorization = `Bearer ${token}`;
@@ -65,7 +81,7 @@ export default class EntitlementsGateway extends Disposable {
 
 		const protocolType = Enum.fromCode(ProtocolType, protocol.toUpperCase());
 
-		this._userReadEndpoint = EndpointBuilder.for('read-user', 'read user data')
+		this.#userReadEndpoint = EndpointBuilder.for('read-user', 'read user data')
 			.withVerb(VerbType.GET)
 			.withProtocol(protocolType)
 			.withHost(host)
@@ -79,7 +95,7 @@ export default class EntitlementsGateway extends Disposable {
 			.withErrorInterceptor(ErrorInterceptor.GENERAL)
 			.endpoint;
 
-		this._authorizeEndpoint = EndpointBuilder.for('authorize-operation', 'authorize operation for user')
+		this.#authorizeEndpoint = EndpointBuilder.for('authorize-operation', 'authorize operation for user')
 			.withVerb(VerbType.POST)
 			.withProtocol(protocolType)
 			.withHost(host)
@@ -94,7 +110,7 @@ export default class EntitlementsGateway extends Disposable {
 			.withErrorInterceptor(ErrorInterceptor.GENERAL)
 			.endpoint;
 
-		this._operationsReadEndpoint = EndpointBuilder.for('read-operations', 'get list of operations for a product')
+		this.#operationsReadEndpoint = EndpointBuilder.for('read-operations', 'get list of operations for a product')
 			.withVerb(VerbType.GET)
 			.withProtocol(protocolType)
 			.withHost(host)
@@ -108,7 +124,7 @@ export default class EntitlementsGateway extends Disposable {
 			.withErrorInterceptor(ErrorInterceptor.GENERAL)
 			.endpoint;
 
-		this._metadataReadEndpoint = EndpointBuilder.for('read-service-metadata', 'check version of entitlements service')
+		this.#metadataReadEndpoint = EndpointBuilder.for('read-service-metadata', 'check version of entitlements service')
 			.withVerb(VerbType.GET)
 			.withProtocol(protocolType)
 			.withHost(host)
@@ -130,7 +146,7 @@ export default class EntitlementsGateway extends Disposable {
 	 * @return {String}
 	 */
 	get environment() {
-		return this._environment;
+		return this.#environment;
 	}
 
 	/**
@@ -148,28 +164,28 @@ export default class EntitlementsGateway extends Disposable {
 		assert.argumentIsRequired(jwtProvider, 'jwtProvider', JwtProvider, 'JwtProvider');
 		assert.argumentIsOptional(eager, 'eager', Boolean);
 
-		if (this._startPromise === null) {
-			this._startPromise = (async () => {
+		if (this.#startPromise === null) {
+			this.#startPromise = (async () => {
 				try {
-					this._started = true;
-					this._jwtProvider = jwtProvider;
+					this.#started = true;
+					this.#jwtProvider = jwtProvider;
 
 					if (eager) {
-						await getAuthorizer.call(this);
+						await this.#getAuthorizer();
 					}
 
 					return this;
 				} catch (error) {
-					this._started = false;
-					this._startPromise = null;
-					this._jwtProvider = null;
+					this.#started = false;
+					this.#startPromise = null;
+					this.#jwtProvider = null;
 
 					throw error;
 				}
 			})();
 		}
 
-		return this._startPromise;
+		return this.#startPromise;
 	}
 
 	/**
@@ -185,9 +201,9 @@ export default class EntitlementsGateway extends Disposable {
 		assert.argumentIsRequired(operation, 'operation', String);
 		assert.argumentIsOptional(data, 'data', Object);
 
-		checkStart.call(this);
+		this.#checkStart();
 
-		const authorizer = await getAuthorizer.call(this);
+		const authorizer = await this.#getAuthorizer();
 		let result = authorizer.authorize(operation, data || { });
 
 		if (result === null) {
@@ -197,11 +213,11 @@ export default class EntitlementsGateway extends Disposable {
 				payload.data = data;
 			}
 
-			result = await Gateway.invoke(this._authorizeEndpoint, payload);
+			result = await Gateway.invoke(this.#authorizeEndpoint, payload);
 		}
 
-		if (this._authorizationObserver !== null) {
-			this._authorizationObserver(result.request, result.response);
+		if (this.#authorizationObserver !== null) {
+			this.#authorizationObserver(result.request, result.response);
 		}
 
 		return result.response.authorized || false;
@@ -216,11 +232,11 @@ export default class EntitlementsGateway extends Disposable {
 	registerAuthorizationObserver(authorizationObserver) {
 		assert.argumentIsRequired(authorizationObserver, 'authorizationObserver', Function);
 
-		if (this._authorizationObserver) {
+		if (this.#authorizationObserver) {
 			throw new Error('An authorization observer has already been bound');
 		}
 
-		this._authorizationObserver = authorizationObserver;
+		this.#authorizationObserver = authorizationObserver;
 	}
 
 	/**
@@ -231,9 +247,9 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<Schema.User>}
 	 */
 	async readUser() {
-		checkStart.call(this);
+		this.#checkStart();
 
-		return Gateway.invoke(this._userReadEndpoint);
+		return Gateway.invoke(this.#userReadEndpoint);
 	}
 
 	/**
@@ -247,13 +263,13 @@ export default class EntitlementsGateway extends Disposable {
 	async readOperations(product) {
 		assert.argumentIsOptional(product, 'product', String);
 
-		checkStart.call(this);
+		this.#checkStart();
 
 		const payload = { };
 
 		payload.product = product || '*';
 
-		return Gateway.invoke(this._operationsReadEndpoint, payload);
+		return Gateway.invoke(this.#operationsReadEndpoint, payload);
 	}
 
 	/**
@@ -264,9 +280,9 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<Schema.EntitlementServiceInfo>}
 	 */
 	async readServiceMetadata() {
-		checkStart.call(this);
+		this.#checkStart();
 
-		return Gateway.invoke(this._metadataReadEndpoint);
+		return Gateway.invoke(this.#metadataReadEndpoint);
 	}
 
 	/**
@@ -281,7 +297,7 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<EntitlementsGateway>}
 	 */
 	static async forDevelopment(jwtProvider, authorizationObserver, eager) {
-		return start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.developmentHost, REST_API_SECURE_PORT, 'development'), jwtProvider, authorizationObserver, eager);
+		return EntitlementsGateway.#start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.developmentHost, REST_API_SECURE_PORT, 'development'), jwtProvider, authorizationObserver, eager);
 	}
 
 	/**
@@ -296,7 +312,7 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<EntitlementsGateway>}
 	 */
 	static async forStaging(jwtProvider, authorizationObserver, eager) {
-		return start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.stagingHost, REST_API_SECURE_PORT, 'staging'), jwtProvider, authorizationObserver, eager);
+		return EntitlementsGateway.#start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.stagingHost, REST_API_SECURE_PORT, 'staging'), jwtProvider, authorizationObserver, eager);
 	}
 
 	/**
@@ -311,7 +327,7 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<EntitlementsGateway>}
 	 */
 	static async forProduction(jwtProvider, authorizationObserver, eager) {
-		return start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.productionHost, REST_API_SECURE_PORT, 'production'), jwtProvider, authorizationObserver, eager);
+		return EntitlementsGateway.#start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.productionHost, REST_API_SECURE_PORT, 'production'), jwtProvider, authorizationObserver, eager);
 	}
 
 	/**
@@ -326,7 +342,7 @@ export default class EntitlementsGateway extends Disposable {
 	 * @returns {Promise<EntitlementsGateway>}
 	 */
 	static async forAdmin(jwtProvider, authorizationObserver, eager) {
-		return start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.adminHost, REST_API_SECURE_PORT, 'admin'), jwtProvider, authorizationObserver, eager);
+		return EntitlementsGateway.#start(new EntitlementsGateway(REST_API_SECURE_PROTOCOL, Configuration.adminHost, REST_API_SECURE_PORT, 'admin'), jwtProvider, authorizationObserver, eager);
 	}
 
 	_onDispose() {
@@ -336,25 +352,38 @@ export default class EntitlementsGateway extends Disposable {
 	toString() {
 		return '[EntitlementsGateway]';
 	}
-}
 
-async function start(gateway, jwtProvider, authorizationObserver, eager) {
-	await gateway.connect(jwtProvider, eager);
+	#checkStart() {
+		if (this.disposed) {
+			throw new Error('Unable to use gateway, the gateway has been disposed.');
+		}
 
-	if (authorizationObserver) {
-		gateway.registerAuthorizationObserver(authorizationObserver);
+		if (!this.#started) {
+			throw new Error('Unable to use gateway, the gateway has not started.');
+		}
 	}
 
-	return gateway;
-}
+	#getAuthorizer() {
+		if (this.#authorizerCachePromise === null || this.#authorizerCacheTimestamp === null || getTimestamp() > this.#authorizerCacheTimestamp + REFRESH_INTERVAL_MILLISECONDS) {
+			this.#authorizerCachePromise = (async () => {
+				const [ user, operations ] = await Promise.all([ this.readUser(), this.readOperations() ]);
+				this.#authorizerCacheTimestamp = getTimestamp();
 
-function checkStart() {
-	if (this.getIsDisposed()) {
-		throw new Error('Unable to use gateway, the gateway has been disposed.');
+				return new Authorizer(user, operations);
+			})();
+		}
+
+		return this.#authorizerCachePromise;
 	}
 
-	if (!this._started) {
-		throw new Error('Unable to use gateway, the gateway has not started.');
+	static async #start(gateway, jwtProvider, authorizationObserver, eager) {
+		await gateway.connect(jwtProvider, eager);
+
+		if (authorizationObserver) {
+			gateway.registerAuthorizationObserver(authorizationObserver);
+		}
+
+		return gateway;
 	}
 }
 
@@ -364,34 +393,24 @@ function getTimestamp() {
 	return now.getTime();
 }
 
-function getAuthorizer() {
-	if (this._authorizerCachePromise === null || this._authorizerCacheTimestamp === null || getTimestamp() > this._authorizerCacheTimestamp + REFRESH_INTERVAL_MILLISECONDS) {
-		this._authorizerCachePromise = (async () => {
-			const [ user, operations ] = await Promise.all([ this.readUser(), this.readOperations() ]);
-			this._authorizerCacheTimestamp = getTimestamp();
-
-			return new Authorizer(user, operations);
-		})();
-	}
-
-	return this._authorizerCachePromise;
-}
-
 class Authorizer {
+	#user;
+	#operations;
+
 	constructor(user, operations) {
-		this._user = user;
-		this._operations = operations;
+		this.#user = user;
+		this.#operations = operations;
 	}
 
 	authorize(operation, data) {
 		const request = { };
 
 		request.user = { };
-		request.user.user = this._user.user;
-		request.user.context = this._user.context;
-		request.user.roles = this._user.roles.map(r => r.role);
+		request.user.user = this.#user.user;
+		request.user.context = this.#user.context;
+		request.user.roles = this.#user.roles.map(r => r.role);
 
-		const o = this._operations.find(o => o.operation === operation);
+		const o = this.#operations.find(o => o.operation === operation);
 
 		if (!o) {
 			return null;
@@ -409,7 +428,7 @@ class Authorizer {
 		result.request = request;
 		result.response = { };
 
-		const permissions = this._user.roles.reduce((accumulator, role) => {
+		const permissions = this.#user.roles.reduce((accumulator, role) => {
 			role.permissions.forEach((permission) => {
 				if (permission.operation.operation === operation) {
 					accumulator.push(permission);

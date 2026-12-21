@@ -29,6 +29,20 @@ const DEFAULT_REFRESH_INTERVAL_MILLISECONDS = 5 * 60 * 1000;
  * @param {String=} anonymousContext - The context for an anonymous user.
  */
 export default class JwtProvider extends Disposable {
+	#tokenGenerator;
+
+	#tokenPromise;
+
+	#refreshTimestamp;
+	#refreshPending;
+	#refreshInterval;
+	#refreshJitter;
+
+	#anonymousSupport;
+	#anonymousContext;
+
+	#scheduler;
+
 	constructor(tokenGenerator, refreshInterval, anonymousSupport, anonymousContext) {
 		super();
 
@@ -37,25 +51,25 @@ export default class JwtProvider extends Disposable {
 		assert.argumentIsOptional(anonymousSupport, 'anonymousSupport', Boolean);
 		assert.argumentIsOptional(anonymousContext, 'anonymousContext', String);
 
-		this._tokenGenerator = tokenGenerator;
+		this.#tokenGenerator = tokenGenerator;
 
-		this._tokenPromise = null;
+		this.#tokenPromise = null;
 
-		this._refreshTimestamp = null;
-		this._refreshPending = false;
+		this.#refreshTimestamp = null;
+		this.#refreshPending = false;
 
 		if (is.number(refreshInterval)) {
-			this._refreshInterval = Math.max(refreshInterval || 0, 0);
-			this._refreshJitter = random.range(0, Math.floor(this._refreshInterval / 10));
+			this.#refreshInterval = Math.max(refreshInterval || 0, 0);
+			this.#refreshJitter = random.range(0, Math.floor(this.#refreshInterval / 10));
 		} else {
-			this._refreshInterval = null;
-			this._refreshJitter = null;
+			this.#refreshInterval = null;
+			this.#refreshJitter = null;
 		}
 
-		this._anonymousSupport = anonymousSupport || false;
-		this._anonymousContext = anonymousContext || null;
+		this.#anonymousSupport = anonymousSupport || false;
+		this.#anonymousContext = anonymousContext || null;
 
-		this._scheduler = new Scheduler();
+		this.#scheduler = new Scheduler();
 	}
 
 	/**
@@ -66,16 +80,16 @@ export default class JwtProvider extends Disposable {
 	 * @returns {Promise<String>}
 	 */
 	async getToken() {
-		if (this._refreshPending) {
-			return this._tokenPromise;
+		if (this.#refreshPending) {
+			return this.#tokenPromise;
 		}
 
-		if (this._tokenPromise === null || this._refreshInterval === null || (this._refreshInterval > 0 && getTime() > (this._refreshTimestamp + this._refreshInterval + this._refreshJitter))) {
-			this._refreshPending = true;
-			this._tokenPromise = refreshToken.call(this);
+		if (this.#tokenPromise === null || this.#refreshInterval === null || (this.#refreshInterval > 0 && getTime() > (this.#refreshTimestamp + this.#refreshInterval + this.#refreshJitter))) {
+			this.#refreshPending = true;
+			this.#tokenPromise = this.#refreshToken();
 		}
 
-		return this._tokenPromise;
+		return this.#tokenPromise;
 	}
 
 	/**
@@ -106,7 +120,7 @@ export default class JwtProvider extends Disposable {
 	 * @returns {JwtProvider}
 	 */
 	static forDevelopment(userId, contextId, permissions) {
-		return getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'dev', userId, contextId, permissions);
+		return JwtProvider.#getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'dev', userId, contextId, permissions);
 	}
 
 	/**
@@ -122,79 +136,79 @@ export default class JwtProvider extends Disposable {
 	 * @returns {JwtProvider}
 	 */
 	static forAdmin(userId, contextId, permissions) {
-		return getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'admin', userId, contextId, permissions);
+		return JwtProvider.#getJwtProviderForImpersonation(Configuration.getJwtImpersonationHost, 'admin', userId, contextId, permissions);
 	}
 
 	_onDispose() {
-		this._scheduler.dispose();
-		this._scheduler = null;
+		this.#scheduler.dispose();
+		this.#scheduler = null;
 	}
 
 	toString() {
 		return '[JwtProvider]';
 	}
-}
 
-async function refreshToken() {
-	const generateToken = async () => {
-		try {
-			return await this._tokenGenerator();
-		} catch (error) {
-			if (this._anonymousSupport && error instanceof FailureReason && (error.hasFailureType(FailureType.REQUEST_IDENTITY_FAILURE) || error.hasFailureType(FailureType.REQUEST_AUTHORIZATION_FAILURE)) && this._anonymousContext) {
-				return `anonymous-${this._anonymousContext}`;
+	async #refreshToken() {
+		const generateToken = async () => {
+			try {
+				return await this.#tokenGenerator();
+			} catch (error) {
+				if (this.#anonymousSupport && error instanceof FailureReason && (error.hasFailureType(FailureType.REQUEST_IDENTITY_FAILURE) || error.hasFailureType(FailureType.REQUEST_AUTHORIZATION_FAILURE)) && this.#anonymousContext) {
+					return `anonymous-${this.#anonymousContext}`;
+				}
+
+				throw error;
 			}
+		};
+
+		try {
+			const token = await this.#scheduler.backoff(generateToken, 100, 'Read JWT token', 3);
+			this.#refreshTimestamp = getTime();
+
+			return token;
+		} catch (error) {
+			this.#tokenPromise = null;
+			this.#refreshTimestamp = null;
 
 			throw error;
+		} finally {
+			this.#refreshPending = false;
 		}
-	};
-
-	try {
-		const token = await this._scheduler.backoff(generateToken, 100, 'Read JWT token', 3);
-		this._refreshTimestamp = getTime();
-
-		return token;
-	} catch (error) {
-		this._tokenPromise = null;
-		this._refreshTimestamp = null;
-
-		throw error;
-	} finally {
-		this._refreshPending = false;
-	}
-}
-
-function getJwtProviderForImpersonation(host, environment, userId, contextId, permissions) {
-	assert.argumentIsRequired(host, 'host', String);
-	assert.argumentIsRequired(environment, 'environment', String);
-	assert.argumentIsRequired(userId, 'userId', String);
-	assert.argumentIsRequired(contextId, 'contextId', String);
-	assert.argumentIsOptional(permissions, 'permissions', String);
-
-	const tokenEndpoint = EndpointBuilder.for('generate-impersonation-jwt-for-test', 'generate JWT token for test environment')
-		.withVerb(VerbType.POST)
-		.withProtocol(ProtocolType.HTTPS)
-		.withHost(host)
-		.withPathBuilder((pb) =>
-			pb.withLiteralParameter('version', 'v1')
-				.withLiteralParameter('tokens', 'tokens')
-				.withLiteralParameter('impersonate', 'impersonate')
-				.withLiteralParameter('service', 'entitlements')
-				.withLiteralParameter('environment', environment)
-		)
-		.withBody()
-		.withResponseInterceptor(ResponseInterceptor.DATA)
-		.endpoint;
-
-	const payload = { };
-
-	payload.userId = userId;
-	payload.contextId = contextId;
-
-	if (permissions) {
-		payload.permissions = permissions;
 	}
 
-	return new JwtProvider(() => Gateway.invoke(tokenEndpoint, payload), DEFAULT_REFRESH_INTERVAL_MILLISECONDS);
+	static #getJwtProviderForImpersonation(host, environment, userId, contextId, permissions) {
+		assert.argumentIsRequired(host, 'host', String);
+		assert.argumentIsRequired(environment, 'environment', String);
+		assert.argumentIsRequired(userId, 'userId', String);
+		assert.argumentIsRequired(contextId, 'contextId', String);
+		assert.argumentIsOptional(permissions, 'permissions', String);
+
+		const tokenEndpoint = EndpointBuilder.for('generate-impersonation-jwt-for-test', 'generate JWT token for test environment')
+			.withVerb(VerbType.POST)
+			.withProtocol(ProtocolType.HTTPS)
+			.withHost(host)
+			.withPathBuilder((pb) =>
+				pb.withLiteralParameter('version', 'v1')
+					.withLiteralParameter('tokens', 'tokens')
+					.withLiteralParameter('impersonate', 'impersonate')
+					.withLiteralParameter('service', 'entitlements')
+					.withLiteralParameter('environment', environment)
+			)
+			.withBody()
+			.withResponseInterceptor(ResponseInterceptor.DATA)
+			.endpoint;
+
+		const payload = { };
+
+		payload.userId = userId;
+		payload.contextId = contextId;
+
+		if (permissions) {
+			payload.permissions = permissions;
+		}
+
+		return new JwtProvider(() => Gateway.invoke(tokenEndpoint, payload), DEFAULT_REFRESH_INTERVAL_MILLISECONDS);
+	}
 }
 
 function getTime() {
