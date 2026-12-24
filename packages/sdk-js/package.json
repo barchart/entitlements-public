@@ -31,8 +31,6 @@
   ],
   "scripts": {
     "lint": "eslint .",
-    "embed-version": "node tools/embed-version.js",
-    "version": "yarn embed-version",
     "postversion": "lerna publish from-package"
   },
   "repository": {
